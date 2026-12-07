@@ -1,1 +1,1 @@
-"""Streaming audio/AI pipeline modules (VAD, STT, LLM, TTS)."""
+"""Audio, STT, LLM, and TTS pipeline components."""
