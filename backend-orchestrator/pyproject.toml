@@ -8,8 +8,16 @@ authors = [
 ]
 requires-python = ">=3.12"
 dependencies = [
+    "aiosmtplib>=5.1.3",
+    "apscheduler>=3.11.3",
     "fastapi>=0.165.2",
+    "faster-whisper>=1.2.1",
+    "numpy>=2.5.5",
+    "openai>=3.65.0",
+    "piper-tts>=1.9.0",
     "pydantic-settings>=2.16.4",
+    "silero-vad>=6.3",
+    "sqlalchemy>=2.1.10",
     "uvicorn[standard]>=0.55.0",
 ]
 
@@ -19,3 +27,10 @@ backend-orchestrator = "backend_orchestrator:main"
 [build-system]
 requires = ["uv_build>=0.12.19,<0.13.0"]
 build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "httpx>=0.29.0",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+]
