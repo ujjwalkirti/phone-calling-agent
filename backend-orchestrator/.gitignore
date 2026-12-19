@@ -8,3 +8,7 @@ wheels/
 
 # Virtual environments
 .venv
+
+# Runtime & downloaded model artifacts
+jobs.db
+models/

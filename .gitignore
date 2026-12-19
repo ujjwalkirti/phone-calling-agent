@@ -1,2 +1,4 @@
 .agents/
 docs/
+.env
+.vscode/
