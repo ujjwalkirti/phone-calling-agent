@@ -1,0 +1,46 @@
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+
+from backend_orchestrator.pipeline.llm import StreamingLLM, split_clauses
+
+
+def test_split_clauses_buffers_until_punctuation():
+    clauses, rem = split_clauses("Twelve times four is 48. Would you like")
+    assert clauses == ["Twelve times four is 48."]
+    assert rem == "Would you like"
+
+
+@pytest.mark.asyncio
+async def test_stream_clauses_executes_tool_call_then_streams_reply():
+    # First LLM response requests calculate(mul, 12, 4)
+    tc_delta = SimpleNamespace(
+        index=0,
+        id="call_1",
+        function=SimpleNamespace(name="calculate", arguments='{"op":"mul","a":12,"b":4}'),
+    )
+    turn1_chunks = [
+        SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content=None, tool_calls=[tc_delta]))])
+    ]
+    # Second LLM response streams spoken answer
+    turn2_chunks = [
+        SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content="Twelve times four ", tool_calls=None))]),
+        SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content="is 48.", tool_calls=None))]),
+    ]
+
+    async def make_stream(chunks):
+        for c in chunks:
+            yield c
+
+    mock_create = AsyncMock(side_effect=[make_stream(turn1_chunks), make_stream(turn2_chunks)])
+    mock_client = MagicMock()
+    mock_client.chat.completions.create = mock_create
+
+    with patch("backend_orchestrator.pipeline.llm.AsyncOpenAI", return_value=mock_client):
+        llm = StreamingLLM(base_url="http://localhost", api_key="test", model="test-model")
+        messages = [{"role": "user", "content": "What is 12 times 4?"}]
+        clauses = [c async for c in llm.stream_clauses(messages)]
+
+    assert clauses == ["Twelve times four is 48."]
+    assert any(m.get("role") == "tool" and '"48"' in m.get("content", "") for m in messages)

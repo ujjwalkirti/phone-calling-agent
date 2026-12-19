@@ -1,1 +1,1 @@
-"""WebSocket transport layer."""
+"""WebSocket wire protocol and endpoint handler."""

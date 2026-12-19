@@ -1,1 +1,1 @@
-"""Per-call session state and turn management."""
+"""Per-call session state and conversation history."""

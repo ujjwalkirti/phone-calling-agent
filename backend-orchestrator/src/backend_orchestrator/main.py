@@ -1,11 +1,48 @@
 """FastAPI application entrypoint for the backend orchestrator."""
 
-import uvicorn
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
+import uvicorn
 
 from backend_orchestrator.config import settings
+from backend_orchestrator.pipeline.llm import StreamingLLM
+from backend_orchestrator.pipeline.stt import WhisperSTT
+from backend_orchestrator.pipeline.tts import PiperTTS
+from backend_orchestrator.pipeline.vad import SileroVAD
+from backend_orchestrator.tools.scheduler import init_scheduler, shutdown_scheduler
+from backend_orchestrator.ws.handler import router as ws_router
 
-app = FastAPI(title="AI Call Picker — Backend Orchestrator", version="0.1.0")
+
+@asynccontextmanager
+async def lifespan(app_instance: FastAPI) -> AsyncIterator[None]:
+    """Pre-load all AI models and start the persistent scheduler once at startup."""
+    app_instance.state.vad = SileroVAD(
+        threshold=settings.vad_threshold, sample_rate=settings.sample_rate
+    )
+    app_instance.state.stt = WhisperSTT(
+        model_size=settings.whisper_model, compute_type=settings.whisper_compute_type
+    )
+    app_instance.state.tts = PiperTTS(model_path=settings.piper_model_path)
+    app_instance.state.llm = StreamingLLM(
+        base_url=settings.llm_base_url,
+        api_key=settings.llm_api_key,
+        model=settings.llm_model,
+    )
+    init_scheduler(settings.scheduler_db_url)
+    try:
+        yield
+    finally:
+        shutdown_scheduler()
+
+
+app = FastAPI(
+    title="AI Call Picker — Backend Orchestrator",
+    version="0.1.0",
+    lifespan=lifespan,
+)
+app.include_router(ws_router)
 
 
 @app.get("/health")
