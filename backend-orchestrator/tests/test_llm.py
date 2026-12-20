@@ -44,3 +44,28 @@ async def test_stream_clauses_executes_tool_call_then_streams_reply():
 
     assert clauses == ["Twelve times four is 48."]
     assert any(m.get("role") == "tool" and '"48"' in m.get("content", "") for m in messages)
+    assistant_tool_msg = next(m for m in messages if m.get("role") == "assistant" and "tool_calls" in m)
+    assert isinstance(assistant_tool_msg["content"], str)
+
+
+@pytest.mark.asyncio
+async def test_stream_clauses_coerces_non_string_delta_content():
+    chunks = [
+        SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content="Result is ", tool_calls=None))]),
+        SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content=48, tool_calls=None))]),
+        SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content=".", tool_calls=None))]),
+    ]
+
+    async def make_stream():
+        for c in chunks:
+            yield c
+
+    mock_create = AsyncMock(return_value=make_stream())
+    mock_client = MagicMock()
+    mock_client.chat.completions.create = mock_create
+
+    with patch("backend_orchestrator.pipeline.llm.AsyncOpenAI", return_value=mock_client):
+        llm = StreamingLLM(base_url="http://localhost", api_key="test", model="test-model")
+        clauses = [c async for c in llm.stream_clauses([{"role": "user", "content": "test"}])]
+
+    assert clauses == ["Result is 48."]

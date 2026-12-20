@@ -2,8 +2,11 @@
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 import uvicorn
 
 from backend_orchestrator.config import settings
@@ -37,12 +40,21 @@ async def lifespan(app_instance: FastAPI) -> AsyncIterator[None]:
         shutdown_scheduler()
 
 
+STATIC_DIR = Path(__file__).parent / "static"
+
 app = FastAPI(
     title="AI Call Picker — Backend Orchestrator",
     version="0.1.0",
     lifespan=lifespan,
 )
 app.include_router(ws_router)
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+
+@app.get("/")
+async def index() -> FileResponse:
+    """Serve the minimal browser WebSocket test console."""
+    return FileResponse(STATIC_DIR / "index.html")
 
 
 @app.get("/health")

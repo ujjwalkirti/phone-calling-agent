@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Phone Calling Agent — Web Test Console</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --green: #22c55e;
+      --red: #ef4444;
+      --amber: #f59e0b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 24px;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      justify-content: center;
+    }
+    .container {
+      width: 100%;
+      max-width: 760px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    h1 {
+      margin: 0;
+      font-size: 1.25rem;
+      font-weight: 600;
+    }
+    .badge {
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .badge.listening { color: var(--green); border-color: var(--green); }
+    .badge.speaking { color: var(--accent); border-color: var(--accent); }
+    .controls {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    button {
+      padding: 10px 18px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--panel);
+      color: var(--text);
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    #startBtn { background: var(--green); border-color: var(--green); color: #052e16; }
+    #stopBtn { background: var(--red); border-color: var(--red); color: #fff; }
+    #bargeBtn { background: var(--amber); border-color: var(--amber); color: #451a03; }
+    .meter-wrap {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 14px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .meter-label { font-size: 0.8rem; color: var(--muted); min-width: 72px; }
+    .meter-track {
+      flex: 1;
+      height: 10px;
+      background: #0f172a;
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .meter-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--green);
+      transition: width 60ms linear;
+    }
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px;
+    }
+    .panel h2 {
+      margin: 0 0 10px 0;
+      font-size: 0.85rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+    }
+    #partialBox {
+      min-height: 24px;
+      font-style: italic;
+      color: var(--accent);
+      margin-bottom: 10px;
+    }
+    #transcriptLog, #eventLog {
+      max-height: 220px;
+      overflow-y: auto;
+      font-size: 0.9rem;
+      line-height: 1.5;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    #eventLog {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.78rem;
+      color: var(--muted);
+      max-height: 160px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Phone Calling Agent — Web Test Console</h1>
+      <span id="statusBadge" class="badge">Disconnected</span>
+    </header>
+
+    <div class="controls">
+      <button id="startBtn">Start Call</button>
+      <button id="stopBtn" disabled>Hang Up</button>
+      <button id="bargeBtn" disabled>Barge-In</button>
+    </div>
+
+    <div class="meter-wrap">
+      <span class="meter-label">Mic Level</span>
+      <div class="meter-track"><div id="meterFill" class="meter-fill"></div></div>
+    </div>
+
+    <div class="panel">
+      <h2>Live Transcript</h2>
+      <div id="partialBox"></div>
+      <div id="transcriptLog"></div>
+    </div>
+
+    <div class="panel">
+      <h2>WebSocket Events</h2>
+      <div id="eventLog"></div>
+    </div>
+  </div>
+
+  <script>
+    const startBtn = document.getElementById("startBtn");
+    const stopBtn = document.getElementById("stopBtn");
+    const bargeBtn = document.getElementById("bargeBtn");
+    const statusBadge = document.getElementById("statusBadge");
+    const meterFill = document.getElementById("meterFill");
+    const partialBox = document.getElementById("partialBox");
+    const transcriptLog = document.getElementById("transcriptLog");
+    const eventLog = document.getElementById("eventLog");
+
+    let ws = null;
+    let micStream = null;
+    let captureCtx = null;
+    let playbackCtx = null;
+    let workletNode = null;
+    let nextPlayTime = 0;
+    let activeSources = [];
+
+    function setStatus(label, cls = "") {
+      statusBadge.textContent = label;
+      statusBadge.className = "badge" + (cls ? " " + cls : "");
+    }
+
+    function logEvent(msg) {
+      const row = document.createElement("div");
+      row.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
+      eventLog.appendChild(row);
+      eventLog.scrollTop = eventLog.scrollHeight;
+    }
+
+    function appendTranscript(text) {
+      const row = document.createElement("div");
+      row.textContent = `You: ${text}`;
+      transcriptLog.appendChild(row);
+      transcriptLog.scrollTop = transcriptLog.scrollHeight;
+    }
+
+    function flushPlayback() {
+      for (const src of activeSources) {
+        try { src.stop(); } catch (_) {}
+      }
+      activeSources = [];
+      nextPlayTime = 0;
+    }
+
+    function playPcm16Chunk(arrayBuffer) {
+      if (!playbackCtx) return;
+      const int16 = new Int16Array(arrayBuffer);
+      if (int16.length === 0) return;
+
+      const float32 = new Float32Array(int16.length);
+      for (let i = 0; i < int16.length; i++) {
+        float32[i] = int16[i] / 0x8000;
+      }
+
+      const audioBuf = playbackCtx.createBuffer(1, float32.length, 16000);
+      audioBuf.getChannelData(0).set(float32);
+
+      const src = playbackCtx.createBufferSource();
+      src.buffer = audioBuf;
+      src.connect(playbackCtx.destination);
+
+      const now = playbackCtx.currentTime;
+      if (nextPlayTime < now) nextPlayTime = now;
+      src.start(nextPlayTime);
+      nextPlayTime += audioBuf.duration;
+
+      activeSources.push(src);
+      src.onended = () => {
+        activeSources = activeSources.filter((s) => s !== src);
+      };
+    }
+
+    async function startCall() {
+      startBtn.disabled = true;
+      setStatus("Connecting...");
+
+      try {
+        micStream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+          },
+        });
+
+        captureCtx = new AudioContext();
+        await captureCtx.audioWorklet.addModule("/static/pcm-processor.js");
+
+        playbackCtx = new AudioContext({ sampleRate: 16000 });
+        if (playbackCtx.state === "suspended") {
+          await playbackCtx.resume();
+        }
+
+        const proto = location.protocol === "https:" ? "wss:" : "ws:";
+        ws = new WebSocket(`${proto}//${location.host}/ws/call`);
+        ws.binaryType = "arraybuffer";
+
+        ws.onopen = () => {
+          setStatus("Listening", "listening");
+          stopBtn.disabled = false;
+          bargeBtn.disabled = false;
+          logEvent("WebSocket connected to /ws/call");
+
+          const source = captureCtx.createMediaStreamSource(micStream);
+          workletNode = new AudioWorkletNode(captureCtx, "pcm-processor");
+          workletNode.port.onmessage = (e) => {
+            if (e.data.type === "audio") {
+              const pct = Math.min(100, Math.round(e.data.rms * 400));
+              meterFill.style.width = `${pct}%`;
+              if (ws && ws.readyState === WebSocket.OPEN) {
+                ws.send(e.data.buffer);
+              }
+            }
+          };
+          source.connect(workletNode);
+        };
+
+        ws.onmessage = (event) => {
+          if (event.data instanceof ArrayBuffer) {
+            playPcm16Chunk(event.data);
+            return;
+          }
+          const msg = JSON.parse(event.data);
+          logEvent(`${msg.type}${msg.turn_id ? ` (turn ${msg.turn_id})` : ""}${msg.text ? `: ${msg.text}` : ""}`);
+
+          if (msg.type === "transcript_partial") {
+            partialBox.textContent = msg.text;
+          } else if (msg.type === "transcript_final") {
+            partialBox.textContent = "";
+            appendTranscript(msg.text);
+          } else if (msg.type === "ai_speaking_start") {
+            setStatus("AI Speaking", "speaking");
+          } else if (msg.type === "ai_speaking_end") {
+            setStatus("Listening", "listening");
+          } else if (msg.type === "ai_speaking_interrupted") {
+            flushPlayback();
+            setStatus("Listening", "listening");
+          }
+        };
+
+        ws.onclose = () => {
+          logEvent("WebSocket closed");
+          stopCall();
+        };
+
+        ws.onerror = () => {
+          logEvent("WebSocket error");
+        };
+      } catch (err) {
+        logEvent(`Error: ${err.message}`);
+        stopCall();
+      }
+    }
+
+    function stopCall() {
+      flushPlayback();
+      if (workletNode) {
+        workletNode.disconnect();
+        workletNode = null;
+      }
+      if (micStream) {
+        micStream.getTracks().forEach((t) => t.stop());
+        micStream = null;
+      }
+      if (captureCtx) {
+        captureCtx.close();
+        captureCtx = null;
+      }
+      if (playbackCtx) {
+        playbackCtx.close();
+        playbackCtx = null;
+      }
+      if (ws) {
+        if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
+          ws.close();
+        }
+        ws = null;
+      }
+      meterFill.style.width = "0%";
+      partialBox.textContent = "";
+      startBtn.disabled = false;
+      stopBtn.disabled = true;
+      bargeBtn.disabled = true;
+      setStatus("Disconnected");
+    }
+
+    startBtn.addEventListener("click", startCall);
+    stopBtn.addEventListener("click", stopCall);
+    bargeBtn.addEventListener("click", () => {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        flushPlayback();
+        ws.send(JSON.stringify({ type: "barge_in" }));
+        logEvent("Sent manual barge_in");
+        setStatus("Listening", "listening");
+      }
+    });
+  </script>
+</body>
+</html>

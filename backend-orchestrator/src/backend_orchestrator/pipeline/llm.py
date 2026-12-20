@@ -62,8 +62,8 @@ class StreamingLLM:
                         if tc.function and tc.function.arguments:
                             entry["arguments"] += tc.function.arguments
 
-                if getattr(delta, "content", None):
-                    text_buffer += delta.content
+                if getattr(delta, "content", None) is not None:
+                    text_buffer += str(delta.content)
                     clauses, text_buffer = split_clauses(text_buffer)
                     for clause in clauses:
                         yield clause
@@ -73,7 +73,7 @@ class StreamingLLM:
                 messages.append(
                     {
                         "role": "assistant",
-                        "content": None,
+                        "content": "",
                         "tool_calls": [
                             {
                                 "id": tc["id"],
