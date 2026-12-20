@@ -35,3 +35,15 @@ def test_calculate_unsupported_op():
 
 def test_tool_schema_has_function_name():
     assert CALCULATOR_TOOL_SCHEMA["function"]["name"] == "calculate"
+
+
+def test_calculate_div_caps_excessive_decimals_by_default():
+    res = calculate(op="div", a=280, b=23)
+    assert res["ok"] is True
+    assert res["result"] == "12.173913"
+
+
+def test_calculate_custom_precision():
+    res = calculate(op="div", a=280, b=23, precision=5)
+    assert res["ok"] is True
+    assert res["result"] == "12.17391"

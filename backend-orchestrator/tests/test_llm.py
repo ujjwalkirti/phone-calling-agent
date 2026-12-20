@@ -69,3 +69,29 @@ async def test_stream_clauses_coerces_non_string_delta_content():
         clauses = [c async for c in llm.stream_clauses([{"role": "user", "content": "test"}])]
 
     assert clauses == ["Result is 48."]
+
+
+@pytest.mark.asyncio
+async def test_stream_clauses_injects_current_datetime_in_system_prompt():
+    chunks = [
+        SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content="Okay.", tool_calls=None))]),
+    ]
+
+    async def make_stream():
+        for c in chunks:
+            yield c
+
+    mock_create = AsyncMock(return_value=make_stream())
+    mock_client = MagicMock()
+    mock_client.chat.completions.create = mock_create
+
+    with patch("backend_orchestrator.pipeline.llm.AsyncOpenAI", return_value=mock_client):
+        llm = StreamingLLM(base_url="http://localhost", api_key="test", model="test-model")
+        messages = [
+            {"role": "system", "content": "Base prompt."},
+            {"role": "user", "content": "Schedule 2 times 3 at 6pm today"},
+        ]
+        _ = [c async for c in llm.stream_clauses(messages)]
+
+    sent_messages = mock_create.call_args.kwargs["messages"]
+    assert "Current local time:" in sent_messages[0]["content"]

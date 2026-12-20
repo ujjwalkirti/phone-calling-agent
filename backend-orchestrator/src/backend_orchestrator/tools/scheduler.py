@@ -84,6 +84,16 @@ def schedule_calculation(
         return {"ok": False, "error": "Scheduler is not initialized."}
     if op not in SUPPORTED_OPS:
         return {"ok": False, "error": f"Unsupported operation: {op}"}
+    clean_email = (to_email or "").strip()
+    if (
+        "@" not in clean_email
+        or "." not in clean_email.split("@", 1)[1]
+        or clean_email.lower().startswith(("user@", "placeholder@", "your_email@", "email@"))
+    ):
+        return {
+            "ok": False,
+            "error": "A valid recipient email address is required; ask the user for their email.",
+        }
     try:
         run_dt = datetime.fromisoformat(run_at)
     except ValueError as exc:
@@ -91,6 +101,8 @@ def schedule_calculation(
 
     if run_dt.tzinfo is None:
         run_dt = run_dt.replace(tzinfo=timezone.utc)
+    if run_dt <= datetime.now(timezone.utc):
+        return {"ok": False, "error": "run_at must be a future ISO-8601 datetime."}
 
     job_id = f"calc-{uuid.uuid4().hex[:12]}"
     _scheduler.add_job(

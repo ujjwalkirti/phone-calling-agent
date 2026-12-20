@@ -47,3 +47,21 @@ async def test_dispatch_tool_routes_calculate():
     parsed = json.loads(out)
     assert parsed["ok"] is True
     assert parsed["result"] == "10"
+
+
+@pytest.mark.asyncio
+async def test_schedule_calculation_rejects_past_run_at_and_invalid_email(tmp_path):
+    db_url = f"sqlite:///{tmp_path / 'test_jobs.db'}"
+    init_scheduler(db_url)
+    try:
+        past = (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat()
+        res_past = schedule_calculation(op="mul", a=23, b=13, run_at=past, to_email="real@domain.com")
+        assert res_past["ok"] is False
+        assert "future" in res_past["error"].lower()
+
+        future = (datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat()
+        res_bad_email = schedule_calculation(op="mul", a=23, b=13, run_at=future, to_email="not-an-email")
+        assert res_bad_email["ok"] is False
+        assert "email" in res_bad_email["error"].lower()
+    finally:
+        shutdown_scheduler()

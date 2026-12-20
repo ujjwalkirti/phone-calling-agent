@@ -1,12 +1,12 @@
 """Backend orchestrator configuration."""
 
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings
 
 
 class Settings(BaseSettings):
     """Application settings loaded from environment variables."""
 
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    model_config = {"env_file": ".env", "env_file_encoding": "utf-8", "extra": "ignore"}
 
     host: str = "0.0.0.0"
     port: int = 8000
@@ -16,13 +16,14 @@ class Settings(BaseSettings):
     sample_rate: int = 16000
     frame_ms: int = 32  # 512 samples @ 16 kHz = 1024 bytes
 
-    # Endpointing thresholds
+    # Endpointing & barge-in thresholds
     vad_threshold: float = 0.5
     short_silence_ms: int = 350
     long_silence_ms: int = 1300
+    barge_in_speech_frames: int = 4
 
     # Local models
-    whisper_model: str = "tiny.en"
+    whisper_model: str = "base.en"
     whisper_compute_type: str = "int8"
     piper_model_path: str = "models/en_US-lessac-medium.onnx"
 

@@ -17,6 +17,7 @@ def test_whisper_stt_transcribes_pcm():
         text = stt.transcribe(pcm)
 
     assert text == "twelve times four"
+    assert "initial_prompt" in mock_model.transcribe.call_args.kwargs
 
 
 def test_piper_tts_streams_16khz_pcm():

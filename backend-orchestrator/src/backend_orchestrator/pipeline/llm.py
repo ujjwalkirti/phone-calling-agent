@@ -1,10 +1,12 @@
 """Streaming OpenAI-compatible LLM client with tool calling and clause splitting."""
 
 from collections.abc import AsyncIterator
+from datetime import datetime
 import re
-from typing import Any
+from typing import Any, cast
 
 from openai import AsyncOpenAI
+from openai.types.chat import ChatCompletionMessageParam, ChatCompletionToolParam
 
 from backend_orchestrator.tools.registry import ALL_TOOLS, dispatch_tool
 
@@ -12,6 +14,10 @@ VOICE_SYSTEM_PROMPT = (
     "You are a fast, concise voice assistant acting as a calculator and scheduler. "
     "NEVER compute math yourself—always call the `calculate` tool for immediate math "
     "or `schedule_calculation` for future scheduled math with email delivery. "
+    "Pass `precision` to `calculate` when the user asks for specific decimal places, and keep "
+    "spoken numbers concise. When scheduling an email, NEVER invent or guess an email address—"
+    "if the user has not given an email address, ask for it before calling `schedule_calculation`. "
+    "Use the current local time below to resolve relative times like 'today' or '6pm'. "
     "Reply in short spoken sentences. No markdown, no bullet lists, no emojis."
 )
 
@@ -33,13 +39,24 @@ class StreamingLLM:
         self._client = AsyncOpenAI(base_url=base_url, api_key=api_key or "EMPTY")
         self._model = model
 
+    @staticmethod
+    def _with_current_time(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        now_iso = datetime.now().astimezone().isoformat(timespec="seconds")
+        if messages and messages[0].get("role") == "system":
+            sys_msg = {
+                **messages[0],
+                "content": f"{messages[0].get('content', '')}\nCurrent local time: {now_iso}",
+            }
+            return [sys_msg, *messages[1:]]
+        return list(messages)
+
     async def stream_clauses(self, messages: list[dict[str, Any]]) -> AsyncIterator[str]:
         """Run tool calls until a final spoken reply streams out clause-by-clause."""
         while True:
             stream = await self._client.chat.completions.create(
                 model=self._model,
-                messages=messages,
-                tools=ALL_TOOLS,
+                messages=cast(list[ChatCompletionMessageParam], self._with_current_time(messages)),
+                tools=cast(list[ChatCompletionToolParam], ALL_TOOLS),
                 stream=True,
             )
             text_buffer = ""
@@ -50,7 +67,7 @@ class StreamingLLM:
                     continue
                 delta = chunk.choices[0].delta
 
-                if getattr(delta, "tool_calls", None):
+                if delta.tool_calls:
                     for tc in delta.tool_calls:
                         entry = tool_calls_acc.setdefault(
                             tc.index, {"id": tc.id or "", "name": "", "arguments": ""}
@@ -62,7 +79,7 @@ class StreamingLLM:
                         if tc.function and tc.function.arguments:
                             entry["arguments"] += tc.function.arguments
 
-                if getattr(delta, "content", None) is not None:
+                if delta.content is not None:
                     text_buffer += str(delta.content)
                     clauses, text_buffer = split_clauses(text_buffer)
                     for clause in clauses:

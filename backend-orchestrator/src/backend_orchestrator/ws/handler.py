@@ -25,6 +25,8 @@ async def call_websocket(websocket: WebSocket) -> None:
         frame_ms=settings.frame_ms,
         short_silence_ms=settings.short_silence_ms,
         long_silence_ms=settings.long_silence_ms,
+        sample_rate=settings.sample_rate,
+        barge_in_speech_frames=settings.barge_in_speech_frames,
     )
     try:
         while True:

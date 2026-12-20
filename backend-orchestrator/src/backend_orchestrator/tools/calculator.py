@@ -1,6 +1,6 @@
 """Deterministic calculator tool (never delegates math to the LLM)."""
 
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 import math
 from typing import Any
 
@@ -27,6 +27,10 @@ CALCULATOR_TOOL_SCHEMA: dict[str, Any] = {
                     "type": "number",
                     "description": "Second operand (not required for sqrt).",
                 },
+                "precision": {
+                    "type": "integer",
+                    "description": "Optional decimal places to round the result to (default 6).",
+                },
             },
             "required": ["op", "a"],
         },
@@ -34,18 +38,26 @@ CALCULATOR_TOOL_SCHEMA: dict[str, Any] = {
 }
 
 
-def _format_decimal(value: Decimal) -> str:
-    normalized = value.normalize()
-    text = format(normalized, "f")
+def _format_decimal(value: Decimal, precision: int = 6) -> str:
+    quant = Decimal(10) ** -precision
+    rounded = value.quantize(quant, rounding=ROUND_HALF_UP).normalize()
+    text = format(rounded, "f")
     if "." in text:
         text = text.rstrip("0").rstrip(".")
     return text or "0"
 
 
-def calculate(op: str, a: float | str, b: float | str | None = None) -> dict[str, Any]:
+def calculate(
+    op: str,
+    a: float | str,
+    b: float | str | None = None,
+    precision: int | None = None,
+) -> dict[str, Any]:
     """Execute a fixed deterministic arithmetic operation."""
     if op not in SUPPORTED_OPS:
         return {"ok": False, "error": f"Unsupported operation: {op}"}
+
+    effective_precision = 6 if precision is None else max(0, min(int(precision), 15))
 
     try:
         da = Decimal(str(a))
@@ -56,7 +68,11 @@ def calculate(op: str, a: float | str, b: float | str | None = None) -> dict[str
     if op == "sqrt":
         if da < 0:
             return {"ok": False, "error": "Cannot take square root of a negative number."}
-        return {"ok": True, "op": op, "result": _format_decimal(Decimal(str(math.sqrt(float(da)))))}
+        return {
+            "ok": True,
+            "op": op,
+            "result": _format_decimal(Decimal(str(math.sqrt(float(da)))), effective_precision),
+        }
 
     if db is None:
         return {"ok": False, "error": f"Operation '{op}' requires two operands."}
@@ -80,4 +96,10 @@ def calculate(op: str, a: float | str, b: float | str | None = None) -> dict[str
     else:
         return {"ok": False, "error": f"Unsupported operation: {op}"}
 
-    return {"ok": True, "op": op, "a": str(da), "b": str(db), "result": _format_decimal(res)}
+    return {
+        "ok": True,
+        "op": op,
+        "a": str(da),
+        "b": str(db),
+        "result": _format_decimal(res, effective_precision),
+    }

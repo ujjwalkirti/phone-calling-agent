@@ -195,9 +195,9 @@
       eventLog.scrollTop = eventLog.scrollHeight;
     }
 
-    function appendTranscript(text) {
+    function appendTranscript(text, speaker = "You") {
       const row = document.createElement("div");
-      row.textContent = `You: ${text}`;
+      row.textContent = `${speaker}: ${text}`;
       transcriptLog.appendChild(row);
       transcriptLog.scrollTop = transcriptLog.scrollHeight;
     }
@@ -289,13 +289,23 @@
             return;
           }
           const msg = JSON.parse(event.data);
-          logEvent(`${msg.type}${msg.turn_id ? ` (turn ${msg.turn_id})` : ""}${msg.text ? `: ${msg.text}` : ""}`);
+          if (msg.type === "eval_metrics") {
+            let summary = `EVAL (turn ${msg.turn_id}): voice->ai=${msg.voice_start_to_ai_speak_ms}ms | endpoint=${msg.endpoint_wait_ms}ms | stt=${msg.stt_ms}ms | llm_ttft=${msg.llm_ttft_ms}ms | tts=${msg.tts_first_chunk_ms}ms | post_silence=${msg.processing_ms}ms`;
+            if (msg.barge_in_to_ai_speak_ms !== undefined) {
+              summary += ` | barge_in_stop=${msg.barge_in_stop_ms}ms | barge_in->ai=${msg.barge_in_to_ai_speak_ms}ms`;
+            }
+            logEvent(summary);
+            return;
+          }
+          logEvent(`${msg.type}${msg.turn_id ? ` (turn ${msg.turn_id})` : ""}${msg.barge_in_stop_ms !== undefined ? ` [stop=${msg.barge_in_stop_ms}ms]` : ""}${msg.text ? `: ${msg.text}` : ""}`);
 
           if (msg.type === "transcript_partial") {
             partialBox.textContent = msg.text;
           } else if (msg.type === "transcript_final") {
             partialBox.textContent = "";
-            appendTranscript(msg.text);
+            appendTranscript(msg.text, "You");
+          } else if (msg.type === "ai_reply_clause") {
+            appendTranscript(msg.text, "AI");
           } else if (msg.type === "ai_speaking_start") {
             setStatus("AI Speaking", "speaking");
           } else if (msg.type === "ai_speaking_end") {

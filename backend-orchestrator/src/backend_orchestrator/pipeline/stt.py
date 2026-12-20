@@ -4,6 +4,12 @@ from faster_whisper import WhisperModel
 import numpy as np
 
 
+_STT_INITIAL_PROMPT = (
+    "Arithmetic calculation, divided by, times, plus, minus, "
+    "round off to decimal places, schedule email at PM or AM."
+)
+
+
 class WhisperSTT:
     """Transcribes 16 kHz 16-bit mono PCM bytes to text."""
 
@@ -20,5 +26,6 @@ class WhisperSTT:
             language="en",
             beam_size=1,
             vad_filter=False,
+            initial_prompt=_STT_INITIAL_PROMPT,
         )
         return " ".join(seg.text.strip() for seg in segments if seg.text).strip()
